@@ -221,6 +221,8 @@ input[type=range]{width:100%;accent-color:var(--honey2);height:32px}
    <div class="card"><div class="row" style="justify-content:space-between"><b>Новый уровень пасеки</b><span class="mono" id="treasT"></span></div>
     <div class="bar" style="height:12px"><i id="treasBar"></i></div>
     <div class="row" style="margin-top:10px"><button class="btn" data-act="donate">Вложить 50 мёда</button><span class="note" style="margin:0">Уровень пасеки даёт бонус всем ульям.</span></div></div>
+   <h2>Друзья в улье</h2>
+   <div class="card" id="friendsCard"></div>
    <h2>Ульи пасеки</h2>
    <div class="list" id="members"></div>
    <h2>Лучшие сборщики недели</h2>
@@ -336,7 +338,7 @@ input[type=range]{width:100%;accent-color:var(--honey2);height:32px}
 
 <script>
 {
-const BOT='royomgf_bot'; // юзернейм бота без @, вставить после создания в @BotFather
+const BOT='royomgf_bot';const refTag=()=>TGID?'r'+TGID:'',inviteUrl=p=>'https://t.me/'+BOT+'?startapp='+[p,refTag()].filter(Boolean).join('_'); // юзернейм бота без @, вставить после создания в @BotFather
 /* Звуковой синтез адаптирован из шаблона hexa-clear-puzzle проекта opengame (nexu-io/opengame, лицензия MIT). */
 const snd={ctx:null,unlock(){try{this.ctx??=new AudioContext();if(this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})}catch(e){}},
  strike(note,when,dur,str,glass=2.76){const c=this.ctx,f=440*2**((note-69)/12);for(const [ra,vo,de] of [[1,1,1],[glass,.28,.43],[4.13,.11,.24]]){const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f*ra;g.gain.setValueAtTime(.0001,when);g.gain.exponentialRampToValueAtTime(str*vo,when+.005);g.gain.exponentialRampToValueAtTime(.0001,when+dur*de);o.connect(g).connect(c.destination);o.start(when);o.stop(when+dur*de+.012)}},
@@ -455,7 +457,7 @@ const WEEK_ID=()=>Math.floor((Date.now()+3*864e5)/(7*864e5));
 const post=(path,o,keep)=>fetch(API+path,{method:'POST',body:JSON.stringify({initData,...o}),keepalive:!!keep,headers:{'content-type':'text/plain'}}).then(r=>{if(r.status===401)cloudOff=true;return r.json()});
 function wkAdd(n){const w=WEEK_ID();if(S.wk?.id!==w)S.wk={id:w,score:0};S.wk.score+=n}
 function cloudPush(keep){if(!cloudReady||cloudOff)return;if(S.wk?.id!==WEEK_ID())S.wk={id:WEEK_ID(),score:0};
- const o={data:S,stats:{lv:qlv(),guard:defense(),honey:Math.floor(S.res.honey),wk:S.wk.id,wscore:Math.floor(S.wk.score)},quiet:!!keep,ack:(S.payIds||[]).slice(-30)},len=JSON.stringify(o).length;
+ const o={data:S,stats:{lv:qlv(),guard:defense(),honey:Math.floor(S.res.honey),wk:S.wk.id,wscore:Math.floor(S.wk.score)},quiet:!!keep,ack:(S.payIds||[]).slice(-30),gack:(S.giftIds||[]).slice(-30)},len=JSON.stringify(o).length;
  if(len>390000)return;
  post('/api/sync',o,keep&&len<60000).then(j=>{if(j.ok&&!keep)applyLive(j);else if(j.error==='rollback'&&!keep)rollback(j.save)}).catch(()=>{})}
 // Сервер не принял сохранение (прирост быстрее, чем возможно) — берём последнее принятое.
@@ -477,6 +479,10 @@ function sealDaily(){if(!sealOn())return;const d=dkey(new Date());if(S.sealDay==
 function applyLive(j){LIVE=j;const c=caps();
  S.payIds??=[];let paid=0;for(const p of j.pays||[]){if(S.payIds.includes(p.id))continue;S.payIds.push(p.id);grant(p.sku);paid++}
  if(paid){S.payIds=S.payIds.slice(-60);save();renderTop();if(S.tab==='shop')renderShop();if(S.tab==='season')renderSeason();if(S.tab==='hive')renderHive();setTimeout(()=>cloudPush(false),500)}
+ S.giftIds??=[];let gave=0;for(const g of j.gifts||[]){if(S.giftIds.includes(g.id))continue;S.giftIds.push(g.id);S.res.jelly+=g.jelly;gave++;
+  const [,fn,tier]=String(g.why).split(':');const m=g.why==='welcome'?`Подарок за приглашение: +${g.jelly} маточного молочка. Добро пожаловать в Рой!`:tier==='1'?`${fn} прилетел по вашему приглашению: +${g.jelly} молочка`:`Матка друга ${fn} выросла до ${tier} ур.: +${g.jelly} молочка`;
+  addLog(m);toast('🐝 '+m);snd.play('win');haptic()}
+ if(gave){S.giftIds=S.giftIds.slice(-60);save();renderTop();setTimeout(()=>cloudPush(false),500)}
  for(const r of j.raids||[]){const loss=Math.min(Math.floor(S.res.honey),r.loot);S.res.honey-=loss;addLog(`${r.aname} совершил набег на ваш улей: −${loss} мёда. Улей под защитой 2 часа.`);toast(`Набег от ${r.aname}: −${loss} мёда`);snd.play('bad')}
  for(const l of j.sold||[]){S.res.wax=Math.min(c.wax,S.res.wax+l.price);evAdd('fair',l.price);addLog(`На ярмарке купили ваши ${l.n} банок (${FLOW[l.f].m}): +${l.price} воска.`);toast('Лот продан: +'+l.price+' воска');snd.play('done')}
  for(const l of j.returned||[]){S.sorts[l.f]=(S.sorts[l.f]||0)+l.n;S.res.honey=Math.min(c.honey,S.res.honey+l.n);addLog(`Лот (${FLOW[l.f].m}) никто не купил за сутки, банки вернулись.`)}
@@ -675,6 +681,11 @@ function renderClan(){$('#bossHp').textContent=fmt(S.boss.hp)+' из '+fmt(S.bos
  const top=LIVE?LIVE.top.map(t=>[t.me?'Вы':t.n,t.v]):[['Антонина',2140],['Маша_мёд',1630],['Кирилл',1210],['Пчеловод',640],['Вы',S.wk?.id===WEEK_ID()?S.wk.score:0]].sort((a,b)=>b[1]-a[1]);
  if(LIVE&&!top.some(t=>t[0]==='Вы'))top.push(['Вы',S.wk?.id===WEEK_ID()?S.wk.score:0,LIVE.rank||'—']);
  put('top',top.map(([n,v,rk],i)=>`<div class="item" style="${n==='Вы'?'border-color:#f6b21b;background:#fff3c4':''}"><b style="font:800 20px Rubik;width:28px;text-align:center">${rk||i+1}</b><div class="t"><b>${esc(n)}</b><span>${i===0?'получит облик «Золотой рой»':'мёда собрано за неделю'}</span></div><span class="mono">${fmt(v)}</span></div>`).join(''));
+ const F=LIVE?.friends,T=F?.tiers||[20,30,50];
+ put('friendsCard',`<p style="margin:0 0 8px">Позовите друга в «Рой» — молочко получите вы оба. Друг сразу получит +15, а вы:</p>
+  <div class="list" style="gap:6px;margin-bottom:10px">${['друг открыл игру','матка друга 2 ур.','матка друга 3 ур.'].map((t,i)=>`<div class="item" style="padding:6px 10px"><div class="t"><b>${t}</b></div><span class="mono">+${T[i]} ${IC.jelly.replace('<svg','<svg width="18" height="18" style="vertical-align:-3px"')}</span></div>`).join('')}</div>
+  <div class="row"><button class="btn g" data-act="invite">Позвать друга</button><button class="btn w" data-act="copyInvite">Скопировать ссылку</button></div>
+  <p class="note">${F?`Пришло по вашей ссылке: <b>${F.n}</b>`+(F.list.length?' — '+F.list.map(f=>esc(f.n)+' ('+f.lv+' ур.)').join(', '):''):TGID?'Список друзей появится после связи с сервером.':'Приглашения работают в игре внутри Telegram.'}</p>`);
  $('#treasT').textContent=fmt(S.treas)+' из 5000';$('#treasBar').style.width=Math.min(100,S.treas/50)+'%';
  const m=MEM.map(x=>x[0]==='Вы'?['Вы','Матка '+qlv()+' ур.',S.myDon||0]:x);
  $('#members').innerHTML=m.map(([n,l,d])=>`<div class="item"><svg viewBox="-40 -40 80 80" width="40" height="40"><use href="#skep" x="-40" y="-40" width="80" height="80"/></svg><div class="t"><b>${esc(n)}</b><span>${l}</span></div><span class="mono">${fmt(d)} мёда</span></div>`).join('')}
@@ -794,9 +805,9 @@ const ACT={
  demolish:()=>{const c=S.cells[sel];delete S.cells[sel];const back=cellCost(c.t,1);for(const [r,v] of Object.entries(back))S.res[r]+=Math.round(v/2);addLog(TYPES[c.t].n+' разобрана, вернулась половина стоимости.');closeSheet();renderHive()},
  send:()=>{const n=+$('#nb').value,p=S.patches.find(x=>x.id===sel),d=Math.hypot(p.x-200,p.y-330),ms=Math.round((6+d/100*6)*1000*weather().t)*2;if(n<1||n>home())return;S.stats.sent=(S.stats.sent||0)+1;S.trips.push({id:now(),kind:'g',to:sel,bees:n,start:now(),until:now()+ms});snd.play('build');haptic();closeSheet();renderMeadow()},
  raid:()=>{const n=+$('#nb').value,h=S.hives.find(x=>x.id===sel),d=Math.hypot(h.x-200,h.y-330),ms=Math.round((8+d/100*6)*1000)*2;if(n<1||n>home())return;S.trips.push({id:now(),kind:'r',to:sel,bees:n,start:now(),until:now()+ms});addLog(`${n} налётчиц летят к улью ${h.n}.`);snd.play('bad');haptic('medium');closeSheet();renderMeadow()},
- dance:()=>{const best=[...S.patches].sort((a,b)=>b.nec-a.nec)[0],f=FLOW[best.f];const txt=`Нашла поляну «${f.n}», нектара полно. Прилетай ко мне в Рой, вместе соберём больше мёда!`;const url='https://t.me/share/url?url='+encodeURIComponent('https://t.me/'+BOT+'?startapp=dance_'+best.id)+'&text='+encodeURIComponent(txt);
+ dance:()=>{const best=[...S.patches].sort((a,b)=>b.nec-a.nec)[0],f=FLOW[best.f];const txt=`Нашла поляну «${f.n}», нектара полно. Прилетай ко мне в Рой, вместе соберём больше мёда!`;const url='https://t.me/share/url?url='+encodeURIComponent(inviteUrl('dance_'+best.id))+'&text='+encodeURIComponent(txt);
   if(tg?.openTelegramLink){tg.openTelegramLink(url);return}
-  navigator.clipboard?.writeText(txt+' https://t.me/'+BOT+'?startapp=dance_'+best.id).then(()=>toast('Танец скопирован. В Telegram здесь откроется выбор чата'),()=>toast('В Telegram здесь откроется выбор чата для танца'))},
+  navigator.clipboard?.writeText(txt+' '+inviteUrl('dance_'+best.id)).then(()=>toast('Танец скопирован. В Telegram здесь откроется выбор чата'),()=>toast('В Telegram здесь откроется выбор чата для танца'))},
  claim:e=>{const i=+e.dataset.i,g=GOALS[i],[a,b]=g.m();if(a<b||S.claimed.includes(i))return;S.claimed.push(i);S.res.jelly+=g.r;snd.play('win');toast('+'+g.r+' маточного молочка');renderGoals()},
  soon:e=>toast(`«${e.dataset.what}» появится совсем скоро`),
  buy:e=>{const sku=e.dataset.sku;if(!tg?.openInvoice||!initData||cloudOff)return toast('Покупки за звёзды работают в игре внутри Telegram');
@@ -817,7 +828,10 @@ const ACT={
  dexClaim:e=>{const d=DEX.find(x=>x.id===e.dataset.d),L=dexState()[d.id];if(S.dexGot.includes(d.id)||!L.every(x=>x[1]))return;S.dexGot.push(d.id);S.res.jelly+=d.r;snd.play('win');toast('Раздел «'+d.n+'» собран: +'+d.r+' молочка');sheetDex()},
  tutOff:()=>{S.tut.off=true;renderTut()},
  postcard:makePostcard,
- shareCard:()=>{if(tg?.shareToStory){toast('В Telegram открытка сначала загрузится на сервер, потом откроется сторис');return}const t='Мой улей в «Рое»: матка '+qlv()+' ур., собрано '+fmt(S.stats.gathered)+' мёда. Прилетай: t.me/'+BOT;navigator.clipboard?.writeText(t).then(()=>toast('Подпись скопирована, картинку сохраните кнопкой рядом'),()=>toast('Сохраните картинку и отправьте в чат'))},
+ invite:()=>{const txt='Играю в «Рой» — пчелиную стратегию прямо в Telegram 🐝 Заходи по ссылке, получишь маточное молочко в подарок!';const url='https://t.me/share/url?url='+encodeURIComponent(inviteUrl())+'&text='+encodeURIComponent(txt);
+  if(tg?.openTelegramLink){tg.openTelegramLink(url);return}ACT.copyInvite()},
+ copyInvite:()=>navigator.clipboard?.writeText(inviteUrl()).then(()=>toast('Ссылка скопирована'),()=>toast(inviteUrl())),
+ shareCard:()=>{if(tg?.shareToStory){toast('В Telegram открытка сначала загрузится на сервер, потом откроется сторис');return}const t='Мой улей в «Рое»: матка '+qlv()+' ур., собрано '+fmt(S.stats.gathered)+' мёда. Прилетай: '+inviteUrl();navigator.clipboard?.writeText(t).then(()=>toast('Подпись скопирована, картинку сохраните кнопкой рядом'),()=>toast('Сохраните картинку и отправьте в чат'))},
   mute:()=>{S.muted=!S.muted;renderSnd()},
  treat:()=>{const c=S.cells[sel],cost={pollen:10,wax:5};if(!c?.mite||!has(cost))return;pay(cost);delete c.mite;delete c.ms;addLog('Сота обработана от клеща.');toast('Клещ уничтожен');snd.play('done');closeSheet();renderHive()},
  sell:e=>{const f=e.dataset.f,pr=price(f);if((S.sorts[f]||0)<10||S.res.honey<10)return;S.sorts[f]-=10;S.res.honey-=10;S.res.wax=Math.min(caps().wax,S.res.wax+pr.v);xp(5);snd.play('done');toast('Продано 10 банок: +'+pr.v+' воска');renderMarket()},
