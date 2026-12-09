@@ -49,6 +49,7 @@ main{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
 select{font:16px Nunito,sans-serif;min-height:44px;border:2px solid var(--line);border-radius:12px;padding:6px 10px;background:#fff;color:var(--ink);max-width:100%}
 .view{display:none;padding:12px 14px 18px}
 .view.on{display:block}
+.board.seal{background:linear-gradient(#e8960f,#e8960f) padding-box,linear-gradient(135deg,#fff2a8,#e8b10f 30%,#fff6c8 50%,#c98a00 75%,#ffe680) border-box}
 .board{position:relative;border-radius:24px;border:9px solid transparent;background:linear-gradient(#e8960f,#e8960f) padding-box,repeating-linear-gradient(100deg,#b8742a 0 7px,#a5641f 7px 11px,#c0803a 11px 16px) border-box;box-shadow:0 6px 0 #7a4210,0 10px 24px #6b3a0533;overflow:hidden}
 .board svg{display:block;width:100%;height:auto}
 .hint{margin:10px 2px 0;font-size:15px;color:var(--soft)}
@@ -146,8 +147,8 @@ input[type=range]{width:100%;accent-color:var(--honey2);height:32px}
 .log{font-size:14px;color:var(--soft);display:grid;gap:4px}
 .boss{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px;align-items:center}
 .stars{display:inline-flex;align-items:center;gap:4px}
-[data-act=buy]{position:relative;opacity:.8}
-[data-act=buy]::after{content:'скоро';position:absolute;top:-8px;right:-6px;background:#3a2408;color:#ffe39a;font:700 10px Rubik,sans-serif;padding:2px 6px;border-radius:99px}
+[data-act=soon]{position:relative;opacity:.8}
+[data-act=soon]::after{content:'скоро';position:absolute;top:-8px;right:-6px;background:#3a2408;color:#ffe39a;font:700 10px Rubik,sans-serif;padding:2px 6px;border-radius:99px}
 @media (max-width:380px){.chip{font-size:13px;padding:4px}.chip svg{width:16px;height:16px}.res{gap:4px}}
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -453,11 +454,24 @@ const WEEK_ID=()=>Math.floor((Date.now()+3*864e5)/(7*864e5));
 const post=(path,o,keep)=>fetch(API+path,{method:'POST',body:JSON.stringify({initData,...o}),keepalive:!!keep,headers:{'content-type':'text/plain'}}).then(r=>{if(r.status===401)cloudOff=true;return r.json()});
 function wkAdd(n){const w=WEEK_ID();if(S.wk?.id!==w)S.wk={id:w,score:0};S.wk.score+=n}
 function cloudPush(keep){if(!cloudReady||cloudOff)return;if(S.wk?.id!==WEEK_ID())S.wk={id:WEEK_ID(),score:0};
- const o={data:S,stats:{lv:qlv(),guard:defense(),honey:Math.floor(S.res.honey),wk:S.wk.id,wscore:Math.floor(S.wk.score)},quiet:!!keep},len=JSON.stringify(o).length;
+ const o={data:S,stats:{lv:qlv(),guard:defense(),honey:Math.floor(S.res.honey),wk:S.wk.id,wscore:Math.floor(S.wk.score)},quiet:!!keep,ack:(S.payIds||[]).slice(-30)},len=JSON.stringify(o).length;
  if(len>390000)return;
  post('/api/sync',o,keep&&len<60000).then(j=>{if(j.ok&&!keep)applyLive(j)}).catch(()=>{})}
 const SLOTS=[[64,238],[336,250],[66,490],[334,500]];
+const SKU_SKIN={skin0:0,skin1:1,skin2:2},JP={j100:100,j330:330,j1200:1200,j2600:2600};
+const sealOn=()=>(S.seal||0)>now();
+function grant(sku){let n='';
+ if(JP[sku]){S.res.jelly+=JP[sku];n=JP[sku]+' маточного молочка'}
+ else if(sku==='seal'){S.seal=Math.max(S.seal||0,now())+30*864e5;n='Королевская печать на 30 дней';sealDaily()}
+ else if(sku==='starter'){S.starter=1;S.res.jelly+=120;S.boost=now()+864e5;n='Набор новичка: 120 молочка и сбор ×1,25 на сутки'}
+ else if(sku==='pass'){S.pass.paid=true;n='Королевский пропуск'}
+ else if(sku in SKU_SKIN){const k=SKINS[SKU_SKIN[sku]].n;if(!(S.skins||[]).includes(k))S.skins=(S.skins||[]).concat(k);n='облик «'+k+'»'}
+ else return;
+ addLog('Покупка за звёзды: '+n+'. Спасибо!');toast('⭐ '+n);snd.play('win');haptic()}
+function sealDaily(){if(!sealOn())return;const d=dkey(new Date());if(S.sealDay===d)return;S.sealDay=d;S.res.jelly+=15;addLog('Королевская печать: +15 маточного молочка.')}
 function applyLive(j){LIVE=j;const c=caps();
+ S.payIds??=[];let paid=0;for(const p of j.pays||[]){if(S.payIds.includes(p.id))continue;S.payIds.push(p.id);grant(p.sku);paid++}
+ if(paid){S.payIds=S.payIds.slice(-60);save();renderTop();if(S.tab==='shop')renderShop();if(S.tab==='season')renderSeason();if(S.tab==='hive')renderHive();setTimeout(()=>cloudPush(false),500)}
  for(const r of j.raids||[]){const loss=Math.min(Math.floor(S.res.honey),r.loot);S.res.honey-=loss;addLog(`${r.aname} совершил набег на ваш улей: −${loss} мёда. Улей под защитой 2 часа.`);toast(`Набег от ${r.aname}: −${loss} мёда`);snd.play('bad')}
  for(const l of j.sold||[]){S.res.wax=Math.min(c.wax,S.res.wax+l.price);evAdd('fair',l.price);addLog(`На ярмарке купили ваши ${l.n} банок (${FLOW[l.f].m}): +${l.price} воска.`);toast('Лот продан: +'+l.price+' воска');snd.play('done')}
  for(const l of j.returned||[]){S.sorts[l.f]=(S.sorts[l.f]||0)+l.n;S.res.honey=Math.min(c.honey,S.res.honey+l.n);addLog(`Лот (${FLOW[l.f].m}) никто не купил за сутки, банки вернулись.`)}
@@ -488,7 +502,7 @@ const defense=()=>Math.round((5+home()*2+guardPow())*(S.breed==='rus'?1.2:1)*(1+
 const has=cost=>Object.entries(cost).every(([r,v])=>(S.res[r]??S.sorts[r]??0)>=v);
 const pay=cost=>{for(const [r,v] of Object.entries(cost)){if(r in S.res)S.res[r]-=v;else S.sorts[r]-=v}};
 const cellCost=(t,lv)=>Object.fromEntries(Object.entries(TYPES[t].cost).map(([r,v])=>[r,Math.round(v*lv*(lv+1)/2)]));
-const buildMs=lv=>6000*lv*lv;
+const buildMs=lv=>6000*lv*lv*((S.seal||0)>Date.now()?.9:1);
 const costHtml=c=>'<div class="cost">'+Object.entries(c).map(([r,v])=>{const haveV=(S.res[r]??S.sorts[r]??0);const ic=IC[r]||'';const nm=RN[r]||('мёд «'+(FLOW[r]?.m||r)+'»');return `<span class="${haveV<v?'no':''}">${ic}${v}${ic?'':' '+nm}</span>`}).join('')+'</div>';
 const addLog=m=>{S.log.unshift(m);S.log.length=Math.min(S.log.length,8)};
 let dirtyHive=true,dirtyMeadow=true;
@@ -504,6 +518,7 @@ while(S.orders.length<3)S.orders.push(genOrder());
 
 /* ---------- Тик ---------- */
 function tick(dt,offline){
+ sealDaily();
  const c=caps(),r=S.res;
  for(const [k,cell] of Object.entries(S.cells)){
   if(cell.until){if(now()>=cell.until){cell.lv=cell.nl;delete cell.until;delete cell.nl;dirtyHive=true;if(!offline){snd.play('done');toast((cell.t==='queen'?'Матка':TYPES[cell.t].n)+' — уровень '+cell.lv)}addLog((cell.t==='queen'?'Матка':TYPES[cell.t].n)+' достигла '+cell.lv+' ур.')}continue}
@@ -546,7 +561,7 @@ function land(tr,offline){
   S.patches.push({id:'r'+now(),f,x,y,nec:320,max:320,bloom:1,exp:now()+480000});xp(15);addLog('Разведчица нашла редкую поляну: '+FLOW[f].n+'. Она отцветёт через 8 минут.');if(!offline){snd.play('win');toast('Найдена редкая поляна: '+FLOW[f].n+'!')}return}
  if(tr.kind==='g'&&!S.patches.find(x=>x.id===tr.to)){addLog('Сборщицы вернулись ни с чем: поляна отцвела.');return}
  if(tr.kind==='g'){const p=S.patches.find(x=>x.id===tr.to),f=FLOW[p.f];const take=Math.min(p.nec,tr.bees*7*nectarK()*(p.f==='lipa'&&evNow().id==='lipa'?2:1));p.nec-=take;p.bloom=Math.min(2,p.bloom+.015*tr.bees);
-  const h=Math.round(take*.8*(1+(S.bonus||0))),pol=Math.round(tr.bees*(p.f==='pods'?4:2)*season().pol);S.res.honey=Math.min(caps().honey,S.res.honey+h);S.res.pollen=Math.min(caps().pollen,S.res.pollen+pol);S.sorts[p.f]=(S.sorts[p.f]||0)+h;S.seen[p.f]=1;if(p.f==='lipa')evAdd('lipa',h);S.stats.gathered+=h;wkAdd(h);xp(h/5);
+  const h=Math.round(take*.8*(1+(S.bonus||0))*((S.boost||0)>now()?1.25:1)),pol=Math.round(tr.bees*(p.f==='pods'?4:2)*season().pol);S.res.honey=Math.min(caps().honey,S.res.honey+h);S.res.pollen=Math.min(caps().pollen,S.res.pollen+pol);S.sorts[p.f]=(S.sorts[p.f]||0)+h;S.seen[p.f]=1;if(p.f==='lipa')evAdd('lipa',h);S.stats.gathered+=h;wkAdd(h);xp(h/5);
   addLog(`Пчёлы вернулись с поляны «${f.n}»: +${h} мёда, +${pol} пыльцы.`);if(!offline){snd.play('done');toast(`+${h} мёда (${f.m}) и +${pol} пыльцы`)}}
  else{const h=S.hives.find(x=>x.id===tr.to);if(!h){addLog('Налётчицы не нашли улей и вернулись.');return}if(h.real)return raidLive(tr,h,offline);const pow=tr.bees*4*(1+.02*guardPow()),def=h.lv*22+10;const win=Math.random()<pow/(pow+def);
   if(win){const loot=Math.round(Math.min(h.honey*.3,tr.bees*15)*(evNow().id==='raid'?1.5:1));evAdd('raid',loot);h.honey-=loot;S.res.honey=Math.min(caps().honey,S.res.honey+loot);const lost=Math.floor(tr.bees*.2);S.workers-=lost;S.stats.raids++;xp(30);h.sh=now()+60000;
@@ -580,6 +595,7 @@ const hexPts=(x,y,s)=>Array.from({length:6},(_,i)=>{const a=Math.PI/180*(60*i-30
 const pos=(q,r)=>[HS*SQ*(q+r/2),HS*1.5*r];
 function canBuild(q,r){if(S.cells[K(q,r)]||dist(q,r)>radius())return false;return DIRS.some(([a,b])=>S.cells[K(q+a,r+b)])}
 function renderHive(){
+ $('#hiveBox').classList.toggle('seal',sealOn());
  let g=`<rect x="-262" y="-238" width="524" height="476" fill="url(#gBoard)"/><rect x="-262" y="-238" width="524" height="476" fill="url(#combPat)"/><path d="M-262-238H262V-222c-14 0-16 6-17 16-1 9-9 9-10 0-1-10-6-14-30-14-20 0-26 4-27 22-1 12-11 12-12 0-1-18-8-22-40-22-26 0-30 6-31 14s-9 8-10 0c-1-9-10-14-46-14-22 0-27 6-28 26-1 14-12 14-13 0-1-20-7-26-40-26-20 0-24 5-25 12s-8 7-9 0c-1-8-6-12-24-12z" fill="#f2a516" stroke="#c97a0c" stroke-width="2"/><path d="M-240-226q30-4 60 0M40-226q40-4 80 0" stroke="#fff3" stroke-width="4" stroke-linecap="round"/>`;const R=3;
  const CG={honey:'gcHoney',pollen:'gcPollen',brood:'gcBrood',wax:'gcWax',guard:'gcGuard',queen:'gcQueen'};
  for(let q=-R;q<=R;q++)for(let r=-R;r<=R;r++){if(dist(q,r)>R)continue;const [x,y]=pos(q,r),k=K(q,r),c=S.cells[k];
@@ -658,11 +674,11 @@ function renderClan(){$('#bossHp').textContent=fmt(S.boss.hp)+' из '+fmt(S.bos
  $('#members').innerHTML=m.map(([n,l,d])=>`<div class="item"><svg viewBox="-40 -40 80 80" width="40" height="40"><use href="#skep" x="-40" y="-40" width="80" height="80"/></svg><div class="t"><b>${esc(n)}</b><span>${l}</span></div><span class="mono">${fmt(d)} мёда</span></div>`).join('')}
 function renderShop(){
  $('#shop').innerHTML=
- `<div class="item" style="border-color:#f6b21b;background:#fff3c4"><div class="t"><b>Королевская печать · 30 дней</b><span>15 молочка в день, −10% к времени стройки, золотая рамка улья</span></div><button class="btn" data-act="buy" data-what="Королевская печать"><span class="stars">${IC.star}150</span></button></div>`+
- `<div class="item"><div class="t"><b>Набор новичка</b><span>120 молочка, ускорение сбора ×1,25 на сутки. Один раз, первые 7 дней</span></div><button class="btn" data-act="buy" data-what="Набор новичка"><span class="stars">${IC.star}49</span></button></div>`+
- PACKS.map(([j,p])=>`<div class="item">${IC.jelly.replace('<svg','<svg width="38" height="38"')}<div class="t"><b>${j} молочка</b><span>Ускорения стройки и полётов</span></div><button class="btn" data-act="buy" data-what="${j} молочка"><span class="stars">${IC.star}${p}</span></button></div>`).join('')+
- SKINS.map(s=>`<div class="item"><svg viewBox="-40 -40 80 80" width="40" height="40"><use href="#skep" x="-40" y="-40" width="80" height="80"/></svg><div class="t"><b>${s.n}</b><span>${s.d}. Только внешний вид</span></div><button class="btn w" data-act="buy" data-what="${s.n}"><span class="stars">${IC.star}${s.p}</span></button></div>`).join('')+
- `<div class="item"><div class="t"><b>Подарить другу</b><span>Любой набор или печать — в подарок пчеловоду из ваших чатов</span></div><button class="btn w" data-act="buy" data-what="Подарок">Выбрать</button></div>`}
+ `<div class="item" style="border-color:#f6b21b;background:#fff3c4"><div class="t"><b>Королевская печать · 30 дней</b><span>15 молочка в день, −10% к времени стройки, золотая рамка улья${sealOn()?'. Действует до '+new Date(S.seal).toLocaleDateString('ru'):''}</span></div><button class="btn" data-act="buy" data-sku="seal"><span class="stars">${IC.star}150</span></button></div>`+
+ (S.starter?'':`<div class="item"><div class="t"><b>Набор новичка</b><span>120 молочка, ускорение сбора ×1,25 на сутки. Можно купить один раз</span></div><button class="btn" data-act="buy" data-sku="starter"><span class="stars">${IC.star}49</span></button></div>`)+
+ PACKS.map(([j,p])=>`<div class="item">${IC.jelly.replace('<svg','<svg width="38" height="38"')}<div class="t"><b>${j} молочка</b><span>Ускорения стройки и полётов</span></div><button class="btn" data-act="buy" data-sku="j${j}"><span class="stars">${IC.star}${p}</span></button></div>`).join('')+
+ SKINS.map((s,i)=>`<div class="item"><svg viewBox="-40 -40 80 80" width="40" height="40"><use href="#skep" x="-40" y="-40" width="80" height="80"/></svg><div class="t"><b>${s.n}</b><span>${s.d}. Только внешний вид</span></div>${(S.skins||[]).includes(s.n)?'<span class="note" style="margin:0">куплено</span>':`<button class="btn w" data-act="buy" data-sku="skin${i}"><span class="stars">${IC.star}${s.p}</span></button>`}</div>`).join('')+
+ `<div class="item"><div class="t"><b>Подарить другу</b><span>Любой набор или печать — в подарок пчеловоду из ваших чатов</span></div><button class="btn w" data-act="soon" data-what="Подарок другу">Выбрать</button></div>`}
 
 /* ---------- Шторка ---------- */
 let sel=null;
@@ -714,7 +730,7 @@ function renderMarket(){
 function renderSeason(){const se=season(),w=weather(),lv=passLv();
  put('seasonCard',`<svg viewBox="0 0 96 96" width="96" height="96" aria-hidden="true"><circle cx="48" cy="48" r="46" fill="#fff8"/>${se.n==='Зима'?'<g stroke="#5a9ad6" stroke-width="5" stroke-linecap="round"><path d="M48 18v60M22 33l52 30M22 63l52-30"/></g>':se.n==='Осень'?'<path d="M48 16C30 30 24 50 34 70c8 10 20 10 28 0 10-20 4-40-14-54z" fill="#e0742a" stroke="#8a3c0c" stroke-width="3"/><path d="M48 24v56" stroke="#8a3c0c" stroke-width="3"/>':`<use href="#petal" x="18" y="18" width="60" height="60" fill="${se.n==='Весна'?'#ff9fc0':'#ffcf1f'}"/><circle cx="48" cy="48" r="10" fill="#6b3f12"/>`}</svg><div><div class="big">${se.n}</div><div>${se.d}. День ${se.day} из 14, дальше ${se.next.toLowerCase()} через ${Math.ceil(se.left/864e5)} дн.</div><div class="fx"><span>нектар ×${se.nec}</span><span>пыльца ×${se.pol}</span><span>${w.n}: ${w.d}</span></div></div>`);
  $('#seasonCard').style.background=se.bg;
- put('passHead',`<div class="row" style="justify-content:space-between"><b style="font:800 18px Rubik">Уровень ${lv} из 10</b><span class="mono">${lv>=10?'всё открыто':S.pass.xp%100+' из 100 опыта'}</span></div><div class="bar" style="height:12px"><i style="width:${lv>=10?100:S.pass.xp%100}%"></i></div><div class="row" style="margin-top:10px;justify-content:space-between"><span>${S.pass.paid?'Королевская линия открыта':'Королевская линия: вдвое больше наград и облики'}</span>${S.pass.paid?'':`<button class="btn" data-act="buy" data-what="Королевский пропуск"><span class="stars">${IC.star}99</span></button>`}</div>`);
+ put('passHead',`<div class="row" style="justify-content:space-between"><b style="font:800 18px Rubik">Уровень ${lv} из 10</b><span class="mono">${lv>=10?'всё открыто':S.pass.xp%100+' из 100 опыта'}</span></div><div class="bar" style="height:12px"><i style="width:${lv>=10?100:S.pass.xp%100}%"></i></div><div class="row" style="margin-top:10px;justify-content:space-between"><span>${S.pass.paid?'Королевская линия открыта':'Королевская линия: вдвое больше наград и облики'}</span>${S.pass.paid?'':`<button class="btn" data-act="buy" data-sku="pass"><span class="stars">${IC.star}99</span></button>`}</div>`);
  put('pass',PASS_FREE.map((f,i)=>{const open=lv>=i+1,g1=S.pass.got.includes(i),g2=S.pass.gotP.includes(i);
   const b1=g1?'<span class="note" style="margin:0">взято</span>':`<button class="btn g" data-act="passF" data-i="${i}" ${open?'':'disabled'}>Взять</button>`;
   const b2=g2?'<span class="note" style="margin:0">взято</span>':`<button class="btn" data-act="passP" data-i="${i}" ${open&&S.pass.paid?'':'disabled'}>${S.pass.paid?'Взять':'Закрыто'}</button>`;
@@ -776,7 +792,12 @@ const ACT={
   if(tg?.openTelegramLink){tg.openTelegramLink(url);return}
   navigator.clipboard?.writeText(txt+' https://t.me/'+BOT+'?startapp=dance_'+best.id).then(()=>toast('Танец скопирован. В Telegram здесь откроется выбор чата'),()=>toast('В Telegram здесь откроется выбор чата для танца'))},
  claim:e=>{const i=+e.dataset.i,g=GOALS[i],[a,b]=g.m();if(a<b||S.claimed.includes(i))return;S.claimed.push(i);S.res.jelly+=g.r;snd.play('win');toast('+'+g.r+' маточного молочка');renderGoals()},
- buy:e=>toast(`«${e.dataset.what}» появится в лавке совсем скоро`),
+ soon:e=>toast(`«${e.dataset.what}» появится совсем скоро`),
+ buy:e=>{const sku=e.dataset.sku;if(!tg?.openInvoice||!initData||cloudOff)return toast('Покупки за звёзды работают в игре внутри Telegram');
+  e.disabled=true;post('/api/invoice',{sku}).then(j=>{e.disabled=false;
+   if(!j.ok)return toast(j.error==='owned'?'Это у вас уже есть':'Лавка не открылась, попробуйте ещё раз');
+   tg.openInvoice(j.link,st=>{if(st==='paid'){toast('Оплата прошла, несём покупку в улей…');[800,2500,6000,12000].forEach(d=>setTimeout(()=>cloudPush(false),d))}else if(st==='failed')toast('Оплата не прошла')})
+  }).catch(()=>{e.disabled=false;toast('Нет связи с сервером')})},
  
  extract:()=>{if(S.ext.next>now())return toast('Медогонка остывает: '+tfmt(S.ext.next-now()));if(!sumLv('honey'))return toast('Сначала постройте медовую соту');sheetExtract()},
  stop:()=>{if(!G)return;const ang=angNow(),d=(ang-G.zone+360)%360,hit=d<=G.w;G.hits.push(hit);snd.play(hit?'done':'bad');haptic(hit?'light':'heavy');G.round++;if(G.round>=5)return finishExtract();G.a0=ang;G.t0=performance.now();G.speed+=60;G.w=Math.max(26,G.w-(hit?8:0));G.zone=Math.random()*330;drawZone();drawHits()},
