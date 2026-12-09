@@ -445,7 +445,8 @@ if(!S||S.v!==1)S=fresh();
 S.mite??={next:now()+120000};S.pass??={xp:0,got:[],gotP:[],paid:false};S.orders??=[];S.daily??={day:'',streak:0};S.breed??='rus';S.breeds??=['rus'];S.ext??={next:0};S.bear??={next:now()+180000,until:0,need:0,prog:0,mine:0};S.fair??={lots:[],mine:[]};S.qr??=0;S.qrMax??=S.qr;S.flight??={until:0,next:0};S.seen??={};S.dexGot??=[];S.tut??={step:0,off:false};S.ev??={};
 try{hot?.snapshot?.(()=>S)}catch(e){}
 if(TGID)S.uid=TGID;
-const save=()=>{S.last=now();if(TGID)S.uid=TGID;try{localStorage.setItem(LSK,JSON.stringify(S))}catch(e){}};
+let noSave=false;
+const save=()=>{if(noSave)return;S.last=now();if(TGID)S.uid=TGID;try{localStorage.setItem(LSK,JSON.stringify(S))}catch(e){}};
 /* ---------- Облачное сохранение (только внутри Telegram) ---------- */
 const API='https://roy-bot.egormynov962.workers.dev',initData=tg?.initData||'';
 let cloudReady=false,cloudOff=!initData;
@@ -456,7 +457,11 @@ function wkAdd(n){const w=WEEK_ID();if(S.wk?.id!==w)S.wk={id:w,score:0};S.wk.sco
 function cloudPush(keep){if(!cloudReady||cloudOff)return;if(S.wk?.id!==WEEK_ID())S.wk={id:WEEK_ID(),score:0};
  const o={data:S,stats:{lv:qlv(),guard:defense(),honey:Math.floor(S.res.honey),wk:S.wk.id,wscore:Math.floor(S.wk.score)},quiet:!!keep,ack:(S.payIds||[]).slice(-30)},len=JSON.stringify(o).length;
  if(len>390000)return;
- post('/api/sync',o,keep&&len<60000).then(j=>{if(j.ok&&!keep)applyLive(j)}).catch(()=>{})}
+ post('/api/sync',o,keep&&len<60000).then(j=>{if(j.ok&&!keep)applyLive(j);else if(j.error==='rollback'&&!keep)rollback(j.save)}).catch(()=>{})}
+// Сервер не принял сохранение (прирост быстрее, чем возможно) — берём последнее принятое.
+function rollback(c){noSave=true;const n=+(sessionStorage.getItem('roy-rb')||0)+1;sessionStorage.setItem('roy-rb',n);if(n>3){noSave=false;cloudOff=true;return}
+ try{if(c)localStorage.setItem(LSK,JSON.stringify(c));else localStorage.removeItem(LSK)}catch(e){}
+ sessionStorage.setItem('roy-pulled','1');sessionStorage.setItem('roy-rbmsg','1');location.reload()}
 const SLOTS=[[64,238],[336,250],[66,490],[334,500]];
 const SKU_SKIN={skin0:0,skin1:1,skin2:2},JP={j100:100,j330:330,j1200:1200,j2600:2600};
 const sealOn=()=>(S.seal||0)>now();
@@ -485,6 +490,7 @@ function cloudPull(){if(cloudOff)return;fetch(API+'/api/load',{method:'POST',bod
  if(c&&c.v===1&&(!hadLocal||c.last>(S.last||0)+10000)&&!sessionStorage.getItem('roy-pulled')){sessionStorage.setItem('roy-pulled','1');try{localStorage.setItem(LSK,JSON.stringify(c))}catch(e){}location.reload();return}
  cloudReady=true;cloudPush()}).catch(()=>setTimeout(cloudPull,30000))}
 cloudPull();
+if(sessionStorage.getItem('roy-rbmsg')){sessionStorage.removeItem('roy-rbmsg');setTimeout(()=>toast('Сохранение восстановлено с сервера'),600)}
 const user=tg?.initDataUnsafe?.user;S.name=user?.first_name||S.name||'Пасечник';
 
 /* ---------- Расчёты ---------- */
