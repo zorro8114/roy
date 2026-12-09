@@ -450,6 +450,7 @@ if(TGID)S.uid=TGID;
 let noSave=false;
 const save=()=>{if(noSave)return;S.last=now();if(TGID)S.uid=TGID;try{localStorage.setItem(LSK,JSON.stringify(S))}catch(e){}};
 /* ---------- Облачное сохранение (только внутри Telegram) ---------- */
+const SRC=(tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get('s')||'').slice(0,60); // метка источника для статистики
 const API='https://roy-bot.egormynov962.workers.dev',initData=tg?.initData||'';
 let cloudReady=false,cloudOff=!initData;
 let LIVE=null;
@@ -457,7 +458,7 @@ const WEEK_ID=()=>Math.floor((Date.now()+3*864e5)/(7*864e5));
 const post=(path,o,keep)=>fetch(API+path,{method:'POST',body:JSON.stringify({initData,...o}),keepalive:!!keep,headers:{'content-type':'text/plain'}}).then(r=>{if(r.status===401)cloudOff=true;return r.json()});
 function wkAdd(n){const w=WEEK_ID();if(S.wk?.id!==w)S.wk={id:w,score:0};S.wk.score+=n}
 function cloudPush(keep){if(!cloudReady||cloudOff)return;if(S.wk?.id!==WEEK_ID())S.wk={id:WEEK_ID(),score:0};
- const o={data:S,stats:{lv:qlv(),guard:defense(),honey:Math.floor(S.res.honey),wk:S.wk.id,wscore:Math.floor(S.wk.score)},quiet:!!keep,ack:(S.payIds||[]).slice(-30),gack:(S.giftIds||[]).slice(-30)},len=JSON.stringify(o).length;
+ const o={data:S,stats:{lv:qlv(),guard:defense(),honey:Math.floor(S.res.honey),wk:S.wk.id,wscore:Math.floor(S.wk.score)},quiet:!!keep,ack:(S.payIds||[]).slice(-30),gack:(S.giftIds||[]).slice(-30),src:SRC},len=JSON.stringify(o).length;
  if(len>390000)return;
  post('/api/sync',o,keep&&len<60000).then(j=>{if(j.ok&&!keep)applyLive(j);else if(j.error==='rollback'&&!keep)rollback(j.save)}).catch(()=>{})}
 // Сервер не принял сохранение (прирост быстрее, чем возможно) — берём последнее принятое.
