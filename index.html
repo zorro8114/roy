@@ -432,12 +432,23 @@ const fresh=()=>{const t=now();return{v:1,last:t,name:'',res:{honey:60,pollen:20
  log:['Улей основан. Матка отложила первые яйца.','Две пчёлы полетели на клевер.'],mite:{next:t+120000},pass:{xp:40,got:[],gotP:[],paid:false},orders:[],daily:{day:'',streak:0},muted:false}};
 let S;
 try{S=JSON.parse(localStorage.getItem('roy-v1')||'null')}catch(e){S=null}
+const hadLocal=!!S;
 const hot=window.claude?.hot;
 if(hot?.data?.v)S=hot.data;
 if(!S||S.v!==1)S=fresh();
 S.mite??={next:now()+120000};S.pass??={xp:0,got:[],gotP:[],paid:false};S.orders??=[];S.daily??={day:'',streak:0};S.breed??='rus';S.breeds??=['rus'];S.ext??={next:0};S.bear??={next:now()+180000,until:0,need:0,prog:0,mine:0};S.fair??={lots:[],mine:[]};S.qr??=0;S.qrMax??=S.qr;S.flight??={until:0,next:0};S.seen??={};S.dexGot??=[];S.tut??={step:0,off:false};S.ev??={};
 try{hot?.snapshot?.(()=>S)}catch(e){}
 const save=()=>{S.last=now();try{localStorage.setItem('roy-v1',JSON.stringify(S))}catch(e){}};
+/* ---------- Облачное сохранение (только внутри Telegram) ---------- */
+const API='https://roy-bot.egormynov962.workers.dev',initData=tg?.initData||'';
+let cloudReady=false,cloudOff=!initData;
+function cloudPush(keep){if(!cloudReady||cloudOff)return;const body=JSON.stringify({initData,data:S});if(body.length>390000)return;
+ fetch(API+'/api/save',{method:'POST',body,keepalive:!!keep&&body.length<60000,headers:{'content-type':'text/plain'}}).then(r=>{if(r.status===401)cloudOff=true}).catch(()=>{})}
+function cloudPull(){if(cloudOff)return;fetch(API+'/api/load',{method:'POST',body:JSON.stringify({initData}),headers:{'content-type':'text/plain'}}).then(r=>r.json()).then(j=>{
+ if(!j.ok){cloudOff=true;return}const c=j.save;
+ if(c&&c.v===1&&(!hadLocal||c.last>(S.last||0)+10000)&&!sessionStorage.getItem('roy-pulled')){sessionStorage.setItem('roy-pulled','1');try{localStorage.setItem('roy-v1',JSON.stringify(c))}catch(e){}location.reload();return}
+ cloudReady=true;cloudPush()}).catch(()=>setTimeout(cloudPull,30000))}
+cloudPull();
 const user=tg?.initDataUnsafe?.user;S.name=user?.first_name||S.name||'Пасечник';
 
 /* ---------- Расчёты ---------- */
@@ -781,8 +792,8 @@ setInterval(()=>{const t=now(),dt=(t-prev)/1000;prev=t;tick(dt,false);renderTop(
  const sk=document.getElementById('sk');if(sk&&sel&&S.cells[sel]?.until)sk.textContent=tfmt(S.cells[sel].until-t);
  sec+=dt;if(sec>=1){sec=0;if(S.tab==='hive')renderGoals();if(S.tab==='clan')renderClan();if(S.tab==='market'){renderMarket();renderFair()}if(S.tab==='season'){renderSeason();renderEvent()}if(S.tab==='clan')renderBear();renderTut();{const fl=document.getElementById('flT');if(fl&&S.flight.until)fl.textContent=tfmt(S.flight.until-now())}if(S.tab==='meadow'){const se=season(),w=weather();$('#wxNote').textContent=se.n+', '+w.n.toLowerCase()+': нектар ×'+nectarK().toFixed(2).replace('.',',')+'. Опылённые цветы цветут сильнее для всех ульев.'}}
 },250);
-setInterval(save,4000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
+setInterval(save,4000);setInterval(()=>cloudPush(false),30000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){save();cloudPush(true)}});
 renderTop();
 }
 </script>
