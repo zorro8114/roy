@@ -188,7 +188,7 @@ input[type=range]{width:100%;accent-color:var(--honey2);height:32px}
    <p class="note" style="margin-top:0">Соберите нужный сорт на лугу и сдайте заказ. Ненужный заказ можно сменить.</p>
    <div class="list" id="orders"></div>
    <h2>Ярмарка пасеки</h2>
-   <p class="note" style="margin-top:0">Банки других пасечников и ваши лоты. В Telegram-версии ярмарка общая для всех игроков.</p>
+   <p class="note" style="margin-top:0">Банки других пасечников и ваши лоты. В Telegram ярмарка общая для всех игроков.</p>
    <div class="list" id="fairLots"></div>
    <div class="card" style="margin-top:8px"><b>Выставить свои 10 банок</b><div class="row" style="margin-top:8px"><span id="fairSel"></span><button class="btn" data-act="fairPut">Выставить</button></div><div class="note" id="fairNote"></div></div>
   </section>
@@ -434,22 +434,41 @@ const fresh=()=>{const t=now();return{v:1,last:t,name:'',res:{honey:60,pollen:20
  boss:{hp:71800,max:120000,cd:0},treas:3450,hornet:{next:t+75000,at:0},
  log:['Улей основан. Матка отложила первые яйца.','Две пчёлы полетели на клевер.'],mite:{next:t+120000},pass:{xp:40,got:[],gotP:[],paid:false},orders:[],daily:{day:'',streak:0},muted:false}};
 let S;
-try{S=JSON.parse(localStorage.getItem('roy-v1')||'null')}catch(e){S=null}
+const TGID=window.Telegram?.WebApp?.initDataUnsafe?.user?.id||0,LSK=TGID?'roy-v1-'+TGID:'roy-v1';
+try{S=JSON.parse(localStorage.getItem(LSK)||'null');if(!S&&TGID){const o=JSON.parse(localStorage.getItem('roy-v1')||'null');if(o&&(!o.uid||o.uid===TGID))S=o}}catch(e){S=null}
+if(S&&TGID&&S.uid&&S.uid!==TGID)S=null;
 const hadLocal=!!S;
 const hot=window.claude?.hot;
 if(hot?.data?.v)S=hot.data;
 if(!S||S.v!==1)S=fresh();
 S.mite??={next:now()+120000};S.pass??={xp:0,got:[],gotP:[],paid:false};S.orders??=[];S.daily??={day:'',streak:0};S.breed??='rus';S.breeds??=['rus'];S.ext??={next:0};S.bear??={next:now()+180000,until:0,need:0,prog:0,mine:0};S.fair??={lots:[],mine:[]};S.qr??=0;S.qrMax??=S.qr;S.flight??={until:0,next:0};S.seen??={};S.dexGot??=[];S.tut??={step:0,off:false};S.ev??={};
 try{hot?.snapshot?.(()=>S)}catch(e){}
-const save=()=>{S.last=now();try{localStorage.setItem('roy-v1',JSON.stringify(S))}catch(e){}};
+if(TGID)S.uid=TGID;
+const save=()=>{S.last=now();if(TGID)S.uid=TGID;try{localStorage.setItem(LSK,JSON.stringify(S))}catch(e){}};
 /* ---------- Облачное сохранение (только внутри Telegram) ---------- */
 const API='https://roy-bot.egormynov962.workers.dev',initData=tg?.initData||'';
 let cloudReady=false,cloudOff=!initData;
-function cloudPush(keep){if(!cloudReady||cloudOff)return;const body=JSON.stringify({initData,data:S});if(body.length>390000)return;
- fetch(API+'/api/save',{method:'POST',body,keepalive:!!keep&&body.length<60000,headers:{'content-type':'text/plain'}}).then(r=>{if(r.status===401)cloudOff=true}).catch(()=>{})}
+let LIVE=null;
+const WEEK_ID=()=>Math.floor((Date.now()+3*864e5)/(7*864e5));
+const post=(path,o,keep)=>fetch(API+path,{method:'POST',body:JSON.stringify({initData,...o}),keepalive:!!keep,headers:{'content-type':'text/plain'}}).then(r=>{if(r.status===401)cloudOff=true;return r.json()});
+function wkAdd(n){const w=WEEK_ID();if(S.wk?.id!==w)S.wk={id:w,score:0};S.wk.score+=n}
+function cloudPush(keep){if(!cloudReady||cloudOff)return;if(S.wk?.id!==WEEK_ID())S.wk={id:WEEK_ID(),score:0};
+ const o={data:S,stats:{lv:qlv(),guard:defense(),honey:Math.floor(S.res.honey),wk:S.wk.id,wscore:Math.floor(S.wk.score)},quiet:!!keep},len=JSON.stringify(o).length;
+ if(len>390000)return;
+ post('/api/sync',o,keep&&len<60000).then(j=>{if(j.ok&&!keep)applyLive(j)}).catch(()=>{})}
+const SLOTS=[[64,238],[336,250],[66,490],[334,500]];
+function applyLive(j){LIVE=j;const c=caps();
+ for(const r of j.raids||[]){const loss=Math.min(Math.floor(S.res.honey),r.loot);S.res.honey-=loss;addLog(`${r.aname} совершил набег на ваш улей: −${loss} мёда. Улей под защитой 2 часа.`);toast(`Набег от ${r.aname}: −${loss} мёда`);snd.play('bad')}
+ for(const l of j.sold||[]){S.res.wax=Math.min(c.wax,S.res.wax+l.price);evAdd('fair',l.price);addLog(`На ярмарке купили ваши ${l.n} банок (${FLOW[l.f].m}): +${l.price} воска.`);toast('Лот продан: +'+l.price+' воска');snd.play('done')}
+ for(const l of j.returned||[]){S.sorts[l.f]=(S.sorts[l.f]||0)+l.n;S.res.honey=Math.min(c.honey,S.res.honey+l.n);addLog(`Лот (${FLOW[l.f].m}) никто не купил за сутки, банки вернулись.`)}
+ const npc=fresh().hives;
+ S.hives=SLOTS.map(([x,y],i)=>{const n=(j.neighbors||[])[i];if(n)return{id:'p'+n.id,pid:n.id,real:1,n:n.n,lv:Math.max(1,n.lv),honey:n.honey,guard:n.guard,sh:n.sh,x,y};const o=S.hives[i];return o&&!o.real?o:npc[i]});
+ const npcLots=S.fair.lots.filter(l=>!l.real);S.fair.lots=(j.lots||[]).slice(0,6).map(l=>({...l,real:1}));for(const l of npcLots)if(S.fair.lots.length<3)S.fair.lots.push(l);
+ S.fair.mine=S.fair.mine.filter(m=>!m.real&&m.sellAt).concat((j.mine||[]).map(m=>({...m,real:1})));
+ dirtyMeadow=true;if(S.tab==='market')renderFair();if(S.tab==='clan')renderClan()}
 function cloudPull(){if(cloudOff)return;fetch(API+'/api/load',{method:'POST',body:JSON.stringify({initData}),headers:{'content-type':'text/plain'}}).then(r=>r.json()).then(j=>{
  if(!j.ok){cloudOff=true;return}const c=j.save;
- if(c&&c.v===1&&(!hadLocal||c.last>(S.last||0)+10000)&&!sessionStorage.getItem('roy-pulled')){sessionStorage.setItem('roy-pulled','1');try{localStorage.setItem('roy-v1',JSON.stringify(c))}catch(e){}location.reload();return}
+ if(c&&c.v===1&&(!hadLocal||c.last>(S.last||0)+10000)&&!sessionStorage.getItem('roy-pulled')){sessionStorage.setItem('roy-pulled','1');try{localStorage.setItem(LSK,JSON.stringify(c))}catch(e){}location.reload();return}
  cloudReady=true;cloudPush()}).catch(()=>setTimeout(cloudPull,30000))}
 cloudPull();
 const user=tg?.initDataUnsafe?.user;S.name=user?.first_name||S.name||'Пасечник';
@@ -496,7 +515,7 @@ function tick(dt,offline){
  for(const k of ['honey','pollen','wax'])r[k]=Math.max(0,Math.min(c[k],r[k]));
  for(const p of S.patches){p.nec=Math.min(p.max*p.bloom,p.nec+dt*.6*p.bloom)}
  if(S.patches.some(p=>p.exp&&now()>p.exp)){for(const p of S.patches)if(p.exp&&now()>p.exp)addLog('Поляна «'+FLOW[p.f].n+'» отцвела.');S.patches=S.patches.filter(p=>!p.exp||now()<=p.exp);dirtyMeadow=true}
- for(const h of S.hives){h.honey=Math.min(200+h.lv*250,h.honey+dt*.3*h.lv);if(!offline&&Math.random()<dt*.01){const p=S.patches[Math.floor(Math.random()*S.patches.length)];p.nec=Math.max(0,p.nec-15);p.bloom=Math.min(2,p.bloom+.01)}}
+ for(const h of S.hives){if(h.real)continue;h.honey=Math.min(200+h.lv*250,h.honey+dt*.3*h.lv);if(!offline&&Math.random()<dt*.01){const p=S.patches[Math.floor(Math.random()*S.patches.length)];p.nec=Math.max(0,p.nec-15);p.bloom=Math.min(2,p.bloom+.01)}}
  const t=now();
  for(const tr of [...S.trips])if(t>=tr.until)land(tr,offline);
  if(!offline){hornetTick(t);miteTick(t);bearTick(t,dt);fairTick(t);flightTick(t);tutTick()}
@@ -527,9 +546,9 @@ function land(tr,offline){
   S.patches.push({id:'r'+now(),f,x,y,nec:320,max:320,bloom:1,exp:now()+480000});xp(15);addLog('Разведчица нашла редкую поляну: '+FLOW[f].n+'. Она отцветёт через 8 минут.');if(!offline){snd.play('win');toast('Найдена редкая поляна: '+FLOW[f].n+'!')}return}
  if(tr.kind==='g'&&!S.patches.find(x=>x.id===tr.to)){addLog('Сборщицы вернулись ни с чем: поляна отцвела.');return}
  if(tr.kind==='g'){const p=S.patches.find(x=>x.id===tr.to),f=FLOW[p.f];const take=Math.min(p.nec,tr.bees*7*nectarK()*(p.f==='lipa'&&evNow().id==='lipa'?2:1));p.nec-=take;p.bloom=Math.min(2,p.bloom+.015*tr.bees);
-  const h=Math.round(take*.8*(1+(S.bonus||0))),pol=Math.round(tr.bees*(p.f==='pods'?4:2)*season().pol);S.res.honey=Math.min(caps().honey,S.res.honey+h);S.res.pollen=Math.min(caps().pollen,S.res.pollen+pol);S.sorts[p.f]=(S.sorts[p.f]||0)+h;S.seen[p.f]=1;if(p.f==='lipa')evAdd('lipa',h);S.stats.gathered+=h;xp(h/5);
+  const h=Math.round(take*.8*(1+(S.bonus||0))),pol=Math.round(tr.bees*(p.f==='pods'?4:2)*season().pol);S.res.honey=Math.min(caps().honey,S.res.honey+h);S.res.pollen=Math.min(caps().pollen,S.res.pollen+pol);S.sorts[p.f]=(S.sorts[p.f]||0)+h;S.seen[p.f]=1;if(p.f==='lipa')evAdd('lipa',h);S.stats.gathered+=h;wkAdd(h);xp(h/5);
   addLog(`Пчёлы вернулись с поляны «${f.n}»: +${h} мёда, +${pol} пыльцы.`);if(!offline){snd.play('done');toast(`+${h} мёда (${f.m}) и +${pol} пыльцы`)}}
- else{const h=S.hives.find(x=>x.id===tr.to);const pow=tr.bees*4*(1+.02*guardPow()),def=h.lv*22+10;const win=Math.random()<pow/(pow+def);
+ else{const h=S.hives.find(x=>x.id===tr.to);if(!h){addLog('Налётчицы не нашли улей и вернулись.');return}if(h.real)return raidLive(tr,h,offline);const pow=tr.bees*4*(1+.02*guardPow()),def=h.lv*22+10;const win=Math.random()<pow/(pow+def);
   if(win){const loot=Math.round(Math.min(h.honey*.3,tr.bees*15)*(evNow().id==='raid'?1.5:1));evAdd('raid',loot);h.honey-=loot;S.res.honey=Math.min(caps().honey,S.res.honey+loot);const lost=Math.floor(tr.bees*.2);S.workers-=lost;S.stats.raids++;xp(30);h.sh=now()+60000;
    addLog(`Набег на улей ${h.n}: победа, +${loot} мёда, потеряно пчёл: ${lost}.`);if(!offline){snd.play('win');toast(`Победа! +${loot} мёда`)}}
   else{const lost=Math.ceil(tr.bees*.5);S.workers-=lost;addLog(`Набег на улей ${h.n} отбит. Потеряно пчёл: ${lost}.`);if(!offline){snd.play('bad');toast('Набег отбит, охрана соседа сильнее')}}
@@ -622,10 +641,18 @@ function renderTrips(){$('#trips').innerHTML=S.trips.length?S.trips.map(tr=>{con
 
 /* ---------- Пасека и лавка ---------- */
 const MEM=[['Антонина','Матка 6 ур.',4120],['Кирилл','Матка 5 ур.',3380],['Маша_мёд','Матка 5 ур.',2950],['Пчеловод','Матка 4 ур.',1700],['Вы','Матка '+1+' ур.',0]];
+function raidLive(tr,h,offline){const pow=Math.round(tr.bees*4*(1+.02*guardPow()));
+ post('/api/raid',{target:h.pid,bees:tr.bees,pow}).then(r=>{
+  if(!r.ok){addLog(r.error==='shield'?`Улей ${h.n} успел закрыться щитом, налётчицы вернулись.`:r.error==='tired'?'Налётчицы устали: не больше 12 набегов в час.':`Налётчицы не нашли улей ${h.n} и вернулись.`);if(r.until)h.sh=r.until;dirtyMeadow=true;return}
+  if(r.win){const loot=Math.max(0,Math.min(r.loot,caps().honey-S.res.honey));evAdd('raid',r.loot);S.res.honey+=loot;const lost=Math.floor(tr.bees*.2);S.workers=Math.max(1,S.workers-lost);S.stats.raids++;xp(30);h.sh=now()+7200000;h.honey=Math.max(0,h.honey-r.loot);
+   addLog(`Набег на улей игрока ${h.n}: победа, +${r.loot} мёда, потеряно пчёл: ${lost}.`);if(!offline){snd.play('win');toast(`Победа над ${h.n}! +${r.loot} мёда`)}}
+  else{const lost=Math.ceil(tr.bees*.5);S.workers=Math.max(1,S.workers-lost);addLog(`Набег на улей игрока ${h.n} отбит. Потеряно пчёл: ${lost}.`);if(!offline){snd.play('bad');toast(`${h.n} отбил набег`)}}
+  dirtyMeadow=true}).catch(()=>addLog('Налётчицы заблудились и вернулись домой.'))}
 function renderClan(){$('#bossHp').textContent=fmt(S.boss.hp)+' из '+fmt(S.boss.max);$('#bossBar').style.width=(S.boss.hp/S.boss.max*100)+'%';
  const cd=S.boss.cd-now();$('#stingBtn').disabled=cd>0;$('#stingBtn').textContent=cd>0?'Охрана отдыхает '+tfmt(cd):'Ужалить шершня';
- const top=[['Антонина',2140],['Маша_мёд',1630],['Кирилл',1210],['Пчеловод',640],['Вы',S.stats.gathered]].sort((a,b)=>b[1]-a[1]);
- put('top',top.map(([n,v],i)=>`<div class="item" style="${n==='Вы'?'border-color:#f6b21b;background:#fff3c4':''}"><b style="font:800 20px Rubik;width:28px;text-align:center">${i+1}</b><div class="t"><b>${esc(n)}</b><span>${i===0?'получит облик «Золотой рой»':'мёда собрано за неделю'}</span></div><span class="mono">${fmt(v)}</span></div>`).join(''));
+ const top=LIVE?LIVE.top.map(t=>[t.me?'Вы':t.n,t.v]):[['Антонина',2140],['Маша_мёд',1630],['Кирилл',1210],['Пчеловод',640],['Вы',S.wk?.id===WEEK_ID()?S.wk.score:0]].sort((a,b)=>b[1]-a[1]);
+ if(LIVE&&!top.some(t=>t[0]==='Вы'))top.push(['Вы',S.wk?.id===WEEK_ID()?S.wk.score:0,LIVE.rank||'—']);
+ put('top',top.map(([n,v,rk],i)=>`<div class="item" style="${n==='Вы'?'border-color:#f6b21b;background:#fff3c4':''}"><b style="font:800 20px Rubik;width:28px;text-align:center">${rk||i+1}</b><div class="t"><b>${esc(n)}</b><span>${i===0?'получит облик «Золотой рой»':'мёда собрано за неделю'}</span></div><span class="mono">${fmt(v)}</span></div>`).join(''));
  $('#treasT').textContent=fmt(S.treas)+' из 5000';$('#treasBar').style.width=Math.min(100,S.treas/50)+'%';
  const m=MEM.map(x=>x[0]==='Вы'?['Вы','Матка '+qlv()+' ур.',S.myDon||0]:x);
  $('#members').innerHTML=m.map(([n,l,d])=>`<div class="item"><svg viewBox="-40 -40 80 80" width="40" height="40"><use href="#skep" x="-40" y="-40" width="80" height="80"/></svg><div class="t"><b>${esc(n)}</b><span>${l}</span></div><span class="mono">${fmt(d)} мёда</span></div>`).join('')}
@@ -672,7 +699,7 @@ function sheetPatch(id){const p=S.patches.find(x=>x.id===id),f=FLOW[p.f],h=home(
  (h?`<label for="nb">Сборщиц: <b id="nbv">${Math.min(h,4)}</b> из ${h} дома</label><input id="nb" type="range" min="1" max="${h}" value="${Math.min(h,4)}"><p>Полёт туда и обратно ${tfmt(ms*2)}. Каждая принесёт до ${(7*nectarK()).toFixed(1).replace('.',',')} нектара${p.f==='pods'?' и двойную пыльцу':''} (${season().n.toLowerCase()}, ${weather().n.toLowerCase()}).</p><button class="btn g" data-act="send">Отправить</button>`:'<p><b>Все пчёлы в полёте.</b> Дождитесь возвращения или выведите новых в расплоде.</p>'))}
 function sheetHive(id){const h=S.hives.find(x=>x.id===id),n=home();sel=id;
  if(h.sh>now())return openSheet(`<h3>Улей ${esc(h.n)} · ${h.lv} ур.</h3><p>Улей под защитой ещё ${tfmt(h.sh-now())}. Нападать нельзя.</p>`);
- openSheet(`<h3>Улей ${esc(h.n)} · ${h.lv} ур.</h3><p>Мёда в улье около ${Math.floor(h.honey)}. Охрана примерно ${h.lv*22+10}. Ваши сторожевые соты усиливают налётчиц.</p>`+
+ openSheet(`<h3>Улей ${esc(h.n)} · ${h.lv} ур.</h3>${h.real?'<p><b>Живой игрок.</b> Победа унесёт до 20% его мёда, а его улей закроется щитом на 2 часа.</p>':''}<p>Мёда в улье около ${Math.floor(h.honey)}. Охрана примерно ${h.real?h.guard:h.lv*22+10}. Ваши сторожевые соты усиливают налётчиц.</p>`+
  (n?`<label for="nb">Налётчиц: <b id="nbv">${n}</b> из ${n} дома</label><input id="nb" type="range" min="1" max="${n}" value="${n}"><p>Пока налётчицы в полёте, охрана вашего улья слабее.</p><button class="btn r" data-act="raid">В набег</button>`:'<p><b>Все пчёлы в полёте.</b></p>'))}
 
 /* ---------- Действия ---------- */
@@ -700,10 +727,10 @@ function renderSnd(){$('#sndBtn').innerHTML=S.muted?'<svg viewBox="0 0 24 24"><p
 function renderBear(){const B=S.bear,on=!!B.until;$('#bearBan').classList.toggle('on',on);if(on)$('#bearT').textContent=tfmt(B.until-now());
  put('bearCard',on?`<h2>Медведь у пасеки</h2><div class="card" style="border-color:#6b3f12"><div class="row" style="justify-content:space-between"><b>Оборона пасеки</b><span class="mono">${fmt(Math.min(B.prog,B.need))} из ${fmt(B.need)}</span></div><div class="bar" style="height:12px"><i style="width:${Math.min(100,B.prog/B.need*100)}%"></i></div><p style="margin:8px 0">Ульи пасеки выставляют охрану. Ваша охрана сейчас ${defense()}, в общий котёл она идёт с множителем 4.</p><button class="btn r" data-act="bearHelp" ${B.mine?'disabled':''}>${B.mine?'Ваша охрана на посту: +'+B.mine:'Выставить охрану'}</button></div>`:'')}
 function renderFair(){
- put('fairLots',S.fair.lots.map((l,i)=>{const F=FLOW[l.f];return `<div class="item"><div class="t"><b>${l.n} банок: ${F.m} мёд${F.rare?' · редкий':''}</b><span>Продаёт ${esc(l.seller)} · ${l.price} воска</span></div><button class="btn" data-act="fairBuy" data-i="${i}" ${S.res.wax>=l.price?'':'disabled'}>Купить</button></div>`}).join('')+S.fair.mine.map(m=>`<div class="item" style="border-color:#f6b21b;background:#fff3c4"><div class="t"><b>Ваш лот: 10 банок, ${FLOW[m.f].m}</b><span>За ${m.price} воска · ждёт покупателя</span></div></div>`).join(''));
+ put('fairLots',S.fair.lots.map((l,i)=>{const F=FLOW[l.f];return `<div class="item"><div class="t"><b>${l.n} банок: ${F.m} мёд${F.rare?' · редкий':''}</b><span>${l.real?'Игрок':'Продаёт'} ${esc(l.seller)} · ${l.price} воска</span></div><button class="btn" data-act="fairBuy" data-i="${i}" ${S.res.wax>=l.price?'':'disabled'}>Купить</button></div>`}).join('')+S.fair.mine.map(m=>`<div class="item" style="border-color:#f6b21b;background:#fff3c4"><div class="t"><b>Ваш лот: 10 банок, ${FLOW[m.f].m}</b><span>За ${m.price} воска · ${m.real?'видят все игроки':'ждёт покупателя'}</span></div></div>`).join(''));
  const opts=SORTK.filter(f=>(S.sorts[f]||0)>=10);
  put('fairSel',opts.length?`<select id="fairF" aria-label="Сорт мёда">${opts.map(f=>`<option value="${f}">${FLOW[f].m}</option>`).join('')}</select>`:'<span class="note" style="margin:0">Нужно хотя бы 10 банок одного сорта.</span>');
- const f=$('#fairF')?.value;$('#fairNote').textContent=f?'Цена: '+Math.round(price(f).v*1.2)+' воска (на 20% выше рынка). Покупатель находится за 30–90 секунд.':''}
+ const f=$('#fairF')?.value;$('#fairNote').textContent=f?'Цена: '+Math.round(price(f).v*1.2)+' воска (на 20% выше рынка). '+(LIVE?'Лот увидят все игроки. Не купят за сутки — банки вернутся.':'Покупатель находится за 30–90 секунд.'):''}
 function renderEvent(){const e=evNow(),me=S.ev[e.w]||0;
  put('evCard',`<div class="row" style="justify-content:space-between"><b style="font:800 20px Rubik">${e.n}</b><span class="note" style="margin:0">ещё ${Math.ceil(e.left/864e5)} дн.</span></div><p style="margin:6px 0">${e.d}</p><p style="margin:0">Ваш счёт: <b class="mono">${fmt(me)}</b> ${e.u}. Победитель получит облик «${e.skin}».</p>`);
  const top=[['Антонина',.95],['Кирилл',.7],['Маша_мёд',.5]].map(([n,k])=>[n,Math.round(e.goal*k*Math.max(.15,e.frac))]).concat([['Вы',me]]).sort((a,b)=>b[1]-a[1]);
@@ -756,8 +783,8 @@ const ACT={
  scout:()=>{if(home()<1)return toast('Все пчёлы в полёте');if(S.trips.some(t=>t.kind==='s'))return toast('Разведчица уже в полёте');const a=Math.random()*6.28,ms=Math.round(20000*weather().t);S.trips.push({id:now(),kind:'s',bees:1,tx:200+Math.cos(a)*150,ty:330+Math.sin(a)*200,start:now(),until:now()+ms});addLog('Разведчица улетела искать редкие цветы.');snd.play('build');renderMeadow()},
  breed:e=>{const id=e.dataset.b,b=BREEDS[id];if(!S.breeds.includes(id)){if(b.cost){if(S.res.jelly<b.cost)return;S.res.jelly-=b.cost}else if(!b.ok())return;S.breeds.push(id)}S.breed=id;addLog('Порода матки: '+b.n+'.');toast('Теперь в улье '+b.n.toLowerCase()+' порода');snd.play('win');sheetQueen()},
  bearHelp:()=>{const B=S.bear;if(!B.until||B.mine)return;B.mine=defense()*4;B.prog+=B.mine;addLog('Ваша охрана встала против медведя: +'+B.mine+'.');snd.play('build');haptic('medium');renderBear()},
- fairBuy:e=>{const i=+e.dataset.i,l=S.fair.lots[i];if(!l||S.res.wax<l.price)return;S.res.wax-=l.price;S.sorts[l.f]=(S.sorts[l.f]||0)+l.n;S.seen[l.f]=1;S.res.honey=Math.min(caps().honey,S.res.honey+l.n);S.fair.lots[i]=genLot();addLog('Куплено на ярмарке: 10 банок ('+FLOW[l.f].m+') у '+l.seller+'.');snd.play('done');toast('Куплено 10 банок');renderFair()},
- fairPut:()=>{const f=$('#fairF')?.value;if(!f||(S.sorts[f]||0)<10||S.res.honey<10)return toast('Нужно 10 банок сорта и 10 мёда');if(S.fair.mine.length>=3)return toast('Не больше трёх лотов сразу');S.sorts[f]-=10;S.res.honey-=10;S.fair.mine.push({f,price:Math.round(price(f).v*1.2),sellAt:now()+30000+Math.random()*60000});snd.play('build');toast('Лот выставлен');renderFair()},
+ fairBuy:e=>{const i=+e.dataset.i,l=S.fair.lots[i];if(!l||S.res.wax<l.price)return;if(l.real){e.disabled=true;post('/api/fair/buy',{id:l.id}).then(r=>{const k=S.fair.lots.indexOf(l);if(k>=0)S.fair.lots.splice(k,1);if(!r.ok){toast('Этот лот уже купили');renderFair();return}S.res.wax-=l.price;S.sorts[l.f]=(S.sorts[l.f]||0)+l.n;S.seen[l.f]=1;S.res.honey=Math.min(caps().honey,S.res.honey+l.n);addLog('Куплено на ярмарке: 10 банок ('+FLOW[l.f].m+') у игрока '+l.seller+'.');snd.play('done');toast('Куплено 10 банок');renderFair();cloudPush()}).catch(()=>{toast('Нет связи с ярмаркой');e.disabled=false});return}S.res.wax-=l.price;S.sorts[l.f]=(S.sorts[l.f]||0)+l.n;S.seen[l.f]=1;S.res.honey=Math.min(caps().honey,S.res.honey+l.n);S.fair.lots[i]=genLot();addLog('Куплено на ярмарке: 10 банок ('+FLOW[l.f].m+') у '+l.seller+'.');snd.play('done');toast('Куплено 10 банок');renderFair()},
+ fairPut:()=>{const f=$('#fairF')?.value;if(!f||(S.sorts[f]||0)<10||S.res.honey<10)return toast('Нужно 10 банок сорта и 10 мёда');if(S.fair.mine.length>=3)return toast('Не больше трёх лотов сразу');const pr=Math.round(price(f).v*1.2);if(LIVE){post('/api/fair/put',{f,price:pr}).then(r=>{if(!r.ok)return toast(r.error==='limit'?'Не больше трёх лотов сразу':'Ярмарка не приняла лот');S.sorts[f]-=10;S.res.honey-=10;S.fair.mine.push({id:r.id,f,n:10,price:pr,real:1});snd.play('build');toast('Лот выставлен для всех игроков');renderFair();cloudPush()}).catch(()=>toast('Нет связи с ярмаркой'));return}S.sorts[f]-=10;S.res.honey-=10;S.fair.mine.push({f,price:pr,sellAt:now()+30000+Math.random()*60000});snd.play('build');toast('Лот выставлен');renderFair()},
  flight:()=>{const cost={honey:40,pollen:15};if(S.flight.until||S.flight.next>now()||!has(cost))return;pay(cost);S.flight.until=now()+30000;addLog('Матка улетела в брачный полёт.');snd.play('build');sheetQueen()},
  dex:sheetDex,
  dexClaim:e=>{const d=DEX.find(x=>x.id===e.dataset.d),L=dexState()[d.id];if(S.dexGot.includes(d.id)||!L.every(x=>x[1]))return;S.dexGot.push(d.id);S.res.jelly+=d.r;snd.play('win');toast('Раздел «'+d.n+'» собран: +'+d.r+' молочка');sheetDex()},
@@ -795,7 +822,7 @@ setInterval(()=>{const t=now(),dt=(t-prev)/1000;prev=t;tick(dt,false);renderTop(
  const sk=document.getElementById('sk');if(sk&&sel&&S.cells[sel]?.until)sk.textContent=tfmt(S.cells[sel].until-t);
  sec+=dt;if(sec>=1){sec=0;if(S.tab==='hive')renderGoals();if(S.tab==='clan')renderClan();if(S.tab==='market'){renderMarket();renderFair()}if(S.tab==='season'){renderSeason();renderEvent()}if(S.tab==='clan')renderBear();renderTut();{const fl=document.getElementById('flT');if(fl&&S.flight.until)fl.textContent=tfmt(S.flight.until-now())}if(S.tab==='meadow'){const se=season(),w=weather();$('#wxNote').textContent=se.n+', '+w.n.toLowerCase()+': нектар ×'+nectarK().toFixed(2).replace('.',',')+'. Опылённые цветы цветут сильнее для всех ульев.'}}
 },250);
-setInterval(save,4000);setInterval(()=>cloudPush(false),30000);
+setInterval(save,4000);setInterval(()=>cloudPush(false),45000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){save();cloudPush(true)}});
 renderTop();
 }
